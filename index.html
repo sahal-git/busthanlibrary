@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Busthan Library Label Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <style>
+        /* A4 paper dimensions: 210mm x 297mm */
+        /* Label dimensions: 38mm x 21mm */
+        /* Margins: Top 10.7mm, Left 8.7mm */
+        /* Grid: 5 columns x 13 rows */
+
+        #label-sheet {
+            display: none;
+            width: 210mm;
+            min-height: 297mm;
+            padding-top: 10.7mm;
+            padding-left: 8.7mm;
+            padding-right: 13mm; /* 210mm - 8.7mm - (5 * 38mm) */
+            padding-bottom: 6mm; /* 297mm - 10.7mm - (13 * 21mm) */
+            box-sizing: border-box;
+            background-color: white;
+        }
+
+        .label-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 38mm);
+            grid-template-rows: repeat(13, 21mm);
+            gap: 0;
+        }
+
+        .label {
+            width: 38mm;
+            height: 21mm;
+            box-sizing: border-box;
+            overflow: hidden;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: Arial, sans-serif;
+            font-weight: bold;
+            border: 1px dotted #ccc; /* For previewing the label boundaries */
+        }
+
+        .main-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            line-height: 1.15; /* Adjusted for tighter spacing */
+            font-size: 8.5pt; /* Adjusted to better match template */
+        }
+        
+        .side-text {
+            position: absolute;
+            top: 50%;
+            white-space: nowrap;
+            font-size: 6.5pt;
+            font-weight: normal;
+            opacity: 0.2; /* Watermark effect */
+        }
+
+        .side-text.left {
+            left: 0.5mm;
+            transform: translateY(-50%) rotate(-90deg);
+        }
+
+        .side-text.right {
+            right: 0.5mm;
+            transform: translateY(-50%) rotate(90deg);
+        }
+        
+        .tab-link.active {
+            border-color: #3B82F6; /* blue-500 */
+            color: #3B82F6;
+        }
+
+        .tab-pane {
+            transition: opacity 0.3s ease-in-out;
+        }
+
+        /* Modal Styles */
+        #error-modal, #progress-modal {
+            transition: opacity 0.3s ease;
+        }
+
+        /* Loader Styles */
+        #loader {
+            transition: opacity 0.5s ease-out;
+        }
+        .animate-spin {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        
+        /* Print-specific styles */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #label-sheet, #label-sheet * {
+                visibility: visible;
+            }
+            #label-sheet {
+                display: block;
+                position: absolute;
+                left: 0;
+                top: 0;
+                margin: 0;
+                padding: 10.7mm 0 0 8.7mm;
+                border: none;
+                box-shadow: none;
+            }
+            .label {
+                border: none;
+            }
+            @page {
+              size: A4;
+              margin: 0;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center min-h-screen p-4 sm:p-8 font-sans">
+    
+    <div id="loader" class="fixed inset-0 bg-white flex flex-col items-center justify-center z-50">
+        <div class="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+        <h2 class="text-2xl font-semibold text-gray-700 mt-6">Welcome to Busthan Library Label Generator</h2>
+        <p class="text-gray-500 mt-2">Loading application...</p>
+    </div>
+
+    <div class="w-full max-w-4xl mx-auto bg-white p-6 sm:p-8 rounded-2xl shadow-lg">
+        <header class="text-center mb-6">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-800">Busthan Library Label Generator</h1>
+            <p class="text-gray-600 mt-2">Choose your label type and upload a CSV file to generate labels.</p>
+        </header>
+
+        <!-- Branding Options -->
+        <div class="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+            <h3 class="font-bold text-gray-700 mb-2">Label Branding</h3>
+            <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div class="flex-1">
+                    <select id="branding-select" class="w-full p-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                        <option value="busthan" selected>Busthan Library</option>
+                        <option value="custom">Custom Text</option>
+                        <option value="none">No Branding</option>
+                    </select>
+                </div>
+                <div id="custom-branding-input-container" class="flex-1 hidden">
+                    <input type="text" id="custom-branding-input" placeholder="Enter custom branding text" class="w-full p-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="mb-6 border-b border-gray-200">
+            <ul class="flex flex-wrap -mb-px text-sm font-medium text-center" id="label-tabs">
+                <li class="mr-2">
+                    <a href="#" class="tab-link active inline-block p-4 border-b-2 border-transparent rounded-t-lg hover:text-gray-600 hover:border-gray-300" data-tab="spine-label">Spine Label</a>
+                </li>
+                <li class="mr-2">
+                    <a href="#" class="tab-link inline-block p-4 border-b-2 border-transparent rounded-t-lg hover:text-gray-600 hover:border-gray-300" data-tab="barcode-label">Barcode Label</a>
+                </li>
+            </ul>
+        </div>
+
+        <!-- Tab Content -->
+        <div id="tab-content">
+            <!-- Spine Label Generator -->
+            <div id="spine-label-content" class="tab-pane">
+                <div class="bg-gray-50 p-6 rounded-lg border-2 border-dashed border-gray-300" id="spine-label-drop-zone">
+                    <div class="flex flex-col items-center justify-center">
+                        <svg class="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                        <p class="mt-4 text-gray-600">
+                            <span class="font-semibold text-blue-600 cursor-pointer hover:underline" onclick="document.getElementById('spine-labelFileInput').click()">Click to upload</span> or drag and drop
+                        </p>
+                        <p class="text-xs text-gray-500 mt-1">Spine Label CSV file</p>
+                        <input type="file" id="spine-labelFileInput" class="hidden" accept=".csv">
+                    </div>
+                     <p id="spine-label-file-name" class="text-center mt-4 text-sm text-gray-700 font-medium"></p>
+                </div>
+                 <div class="mt-4 text-sm text-gray-600 bg-blue-50 p-4 rounded-lg">
+                    <h3 class="font-bold text-gray-700">CSV Format Instructions:</h3>
+                    <p class="mt-1">Header must contain:</p>
+                    <code class="block bg-gray-200 p-2 rounded-md text-xs mt-2 text-gray-800">Collection_Code,Call_Number_Suffix,Dewey_Decimal_Number,Barcode</code>
+                </div>
+            </div>
+
+            <!-- Barcode Label Generator -->
+            <div id="barcode-label-content" class="tab-pane hidden">
+                 <div class="bg-gray-50 p-6 rounded-lg border-2 border-dashed border-gray-300" id="barcode-label-drop-zone">
+                    <div class="flex flex-col items-center justify-center">
+                        <svg class="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                        <p class="mt-4 text-gray-600">
+                            <span class="font-semibold text-blue-600 cursor-pointer hover:underline" onclick="document.getElementById('barcode-labelFileInput').click()">Click to upload</span> or drag and drop
+                        </p>
+                        <p class="text-xs text-gray-500 mt-1">Barcode Label CSV file</p>
+                        <input type="file" id="barcode-labelFileInput" class="hidden" accept=".csv">
+                    </div>
+                    <p id="barcode-label-file-name" class="text-center mt-4 text-sm text-gray-700 font-medium"></p>
+                </div>
+                 <div class="mt-4 text-sm text-gray-600 bg-green-50 p-4 rounded-lg">
+                    <h3 class="font-bold text-gray-700">CSV Format Instructions:</h3>
+                    <p class="mt-1">Header must contain (case-insensitive):</p>
+                    <code class="block bg-gray-200 p-2 rounded-md text-xs mt-2 text-gray-800">barcode,collection_code,call_no</code>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-4 mt-6">
+            <button id="generate-btn" disabled class="w-full sm:w-auto bg-blue-600 text-white font-bold py-3 px-8 rounded-lg shadow-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-all transform hover:scale-105">
+                Generate Labels
+            </button>
+            <button id="download-btn" class="hidden w-full sm:w-auto bg-purple-600 text-white font-bold py-3 px-8 rounded-lg shadow-md hover:bg-purple-700 transition-all transform hover:scale-105">
+                Download PDF
+            </button>
+        </div>
+    </div>
+    
+    <div id="label-sheet" class="my-8 shadow-2xl">
+        <div id="label-grid-container" class="label-grid"></div>
+    </div>
+
+    <!-- Error Modal -->
+    <div id="error-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 hidden opacity-0">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-sm w-full">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-red-600">Error</h3>
+                <button id="close-modal-btn" class="text-gray-400 hover:text-gray-600">&times;</button>
+            </div>
+            <p id="error-message" class="text-gray-700"></p>
+        </div>
+    </div>
+
+    <!-- Progress Modal -->
+    <div id="progress-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 hidden opacity-0">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-sm w-full">
+            <h3 class="text-lg font-bold text-gray-800 mb-4">Generating PDF</h3>
+            <p id="progress-text" class="text-sm text-gray-600 mb-2">Starting...</p>
+            <div class="w-full bg-gray-200 rounded-full h-4">
+                <div id="progress-bar" class="bg-blue-600 h-4 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="text-center text-sm text-gray-500 py-4 mt-auto">
+        App created by Sahal Wayanad
+    </footer>
+
+    <script>
+        // --- Page Loader ---
+        window.onload = function() {
+            const loader = document.getElementById('loader');
+            loader.style.opacity = '0';
+            setTimeout(() => {
+                loader.style.display = 'none';
+            }, 500); // Match timeout with CSS transition duration
+        };
+
+        // --- DOM Elements ---
+        const generateBtn = document.getElementById('generate-btn');
+        const downloadBtn = document.getElementById('download-btn');
+        const labelSheet = document.getElementById('label-sheet');
+        const labelGridContainer = document.getElementById('label-grid-container');
+        const tabs = document.querySelectorAll('.tab-link');
+        const tabPanes = document.querySelectorAll('.tab-pane');
+        const modal = document.getElementById('error-modal');
+        const errorMessage = document.getElementById('error-message');
+        const closeModalBtn = document.getElementById('close-modal-btn');
+        const progressModal = document.getElementById('progress-modal');
+        const progressText = document.getElementById('progress-text');
+        const progressBar = document.getElementById('progress-bar');
+        const brandingSelect = document.getElementById('branding-select');
+        const customBrandingInputContainer = document.getElementById('custom-branding-input-container');
+        const customBrandingInput = document.getElementById('custom-branding-input');
+
+        // --- State ---
+        let activeTab = 'spine-label';
+        let spineLabelFile;
+        let barcodeLabelFile;
+
+        // --- Branding Logic ---
+        brandingSelect.addEventListener('change', () => {
+            if (brandingSelect.value === 'custom') {
+                customBrandingInputContainer.classList.remove('hidden');
+            } else {
+                customBrandingInputContainer.classList.add('hidden');
+            }
+        });
+
+        // --- Modal Logic ---
+        function showModal(message) {
+            errorMessage.textContent = message;
+            modal.classList.remove('hidden');
+            setTimeout(() => modal.classList.remove('opacity-0'), 10);
+        }
+
+        function hideModal() {
+            modal.classList.add('opacity-0');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+        closeModalBtn.addEventListener('click', hideModal);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) hideModal();
+        });
+
+        // --- File Uploader Setup ---
+        function setupUploader(type) {
+            const dropZone = document.getElementById(`${type}-drop-zone`);
+            const fileInput = document.getElementById(`${type}FileInput`);
+            const fileNameDisplay = document.getElementById(`${type}-file-name`);
+
+            const handleFile = (file) => {
+                if (file && file.type === 'text/csv') {
+                    if (type === 'spine-label') spineLabelFile = file;
+                    else barcodeLabelFile = file;
+                    fileNameDisplay.textContent = `File: ${file.name}`;
+                    generateBtn.disabled = false;
+                } else {
+                    showModal('Please select a valid .csv file.');
+                }
+            };
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-blue-500', 'bg-blue-50');
+            });
+            dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-blue-500', 'bg-blue-50'));
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+                handleFile(e.dataTransfer.files[0]);
+            });
+            fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
+        }
+        setupUploader('spine-label');
+        setupUploader('barcode-label');
+
+        // --- Tab Switching ---
+        tabs.forEach(tab => {
+            tab.addEventListener('click', (e) => {
+                e.preventDefault();
+                activeTab = tab.dataset.tab;
+
+                tabs.forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+
+                tabPanes.forEach(pane => {
+                    pane.id === `${activeTab}-content` ? pane.classList.remove('hidden') : pane.classList.add('hidden');
+                });
+                
+                const currentFile = activeTab === 'spine-label' ? spineLabelFile : barcodeLabelFile;
+                generateBtn.disabled = !currentFile;
+            });
+        });
+        
+        // --- Button Click Handlers ---
+        generateBtn.addEventListener('click', () => {
+            const file = activeTab === 'spine-label' ? spineLabelFile : barcodeLabelFile;
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const csvText = event.target.result;
+
+                // Get branding text
+                let brandingText = '';
+                const brandingOption = brandingSelect.value;
+                if (brandingOption === 'busthan') {
+                    brandingText = 'Busthan Library';
+                } else if (brandingOption === 'custom') {
+                    brandingText = customBrandingInput.value.trim();
+                }
+
+                try {
+                    if (activeTab === 'spine-label') {
+                        const data = parseSpineLabelCSV(csvText);
+                        generateSpineLabels(data, brandingText);
+                    } else {
+                        const data = parseBarcodeLabelCSV(csvText);
+                        generateBarcodeLabels(data, brandingText);
+                    }
+                } catch (error) {
+                    showModal(error.message);
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        downloadBtn.addEventListener('click', async () => {
+            const { jsPDF } = window.jspdf;
+            const allLabels = Array.from(labelGridContainer.children);
+            if (allLabels.length === 0) {
+                showModal("No labels to download.");
+                return;
+            }
+
+            // Show progress modal
+            progressModal.classList.remove('hidden');
+            setTimeout(() => progressModal.classList.remove('opacity-0'), 10);
+            progressBar.style.width = '0%';
+            progressText.textContent = 'Preparing...';
+
+            downloadBtn.textContent = 'Generating PDF...';
+            downloadBtn.disabled = true;
+
+            try {
+                const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                const labelsPerPage = 65;
+                const totalPages = Math.ceil(allLabels.length / labelsPerPage);
+
+                for (let i = 0; i < totalPages; i++) {
+                    const progress = Math.round(((i + 1) / totalPages) * 100);
+                    progressBar.style.width = `${progress}%`;
+                    progressText.textContent = `Processing page ${i + 1} of ${totalPages}...`;
+                    await new Promise(resolve => setTimeout(resolve, 50)); // Allow UI to update
+
+                    if (i > 0) pdf.addPage();
+                    
+                    const pageLabels = allLabels.slice(i * labelsPerPage, (i + 1) * labelsPerPage);
+                    const tempSheet = document.createElement('div');
+                    tempSheet.style.cssText = 'width: 210mm; height: 297mm; padding-top: 10.7mm; padding-left: 8.7mm; box-sizing: border-box; background-color: white; position: absolute; left: -9999px;';
+
+                    const style = document.createElement('style');
+                    let cssText = '';
+                    for (const sheet of document.styleSheets) {
+                        try {
+                            for (const rule of sheet.cssRules) cssText += rule.cssText;
+                        } catch (e) { console.warn("Could not read stylesheet for PDF generation:", e); }
+                    }
+                    style.textContent = cssText;
+                    tempSheet.appendChild(style);
+
+                    const tempGrid = document.createElement('div');
+                    tempGrid.className = 'label-grid';
+                    
+                    pageLabels.forEach(labelNode => {
+                        const clone = labelNode.cloneNode(true);
+                        clone.style.border = 'none';
+
+                        const barcodeValue = clone.dataset.barcode;
+                        const svgElement = clone.querySelector('svg');
+                        if (barcodeValue && svgElement) {
+                            try {
+                                JsBarcode(svgElement, barcodeValue, {
+                                    format: "CODE128", width: 1.2, height: 25, displayValue: false, margin: 0
+                                });
+                            } catch (e) {
+                                svgElement.outerHTML = `<span style="color: red; font-size: 6pt;">Invalid Barcode</span>`;
+                            }
+                        }
+                        tempGrid.appendChild(clone);
+                    });
+
+                    tempSheet.appendChild(tempGrid);
+                    document.body.appendChild(tempSheet);
+
+                    const canvas = await html2canvas(tempSheet, { scale: 2, useCORS: true });
+                    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297, undefined, 'MEDIUM');
+                    document.body.removeChild(tempSheet);
+                }
+
+                pdf.save('labels.pdf');
+
+            } catch (error) {
+                showModal(`Failed to generate PDF: ${error.message}`);
+            } finally {
+                // Hide progress modal
+                progressModal.classList.add('opacity-0');
+                setTimeout(() => progressModal.classList.add('hidden'), 300);
+                downloadBtn.textContent = 'Download PDF';
+                downloadBtn.disabled = false;
+            }
+        });
+
+        // --- CSV Parsers ---
+        function parseSpineLabelCSV(text) {
+            const lines = text.trim().split(/\r?\n/);
+            const header = lines.shift().split(',');
+            const requiredHeaders = ['Collection_Code', 'Call_Number_Suffix', 'Dewey_Decimal_Number', 'Barcode'];
+            if (!requiredHeaders.every(h => header.map(th=>th.trim()).includes(h))) {
+                throw new Error(`Spine Label CSV header must contain: ${requiredHeaders.join(', ')}`);
+            }
+            return lines.map(line => line.split(',').reduce((obj, val, i) => {
+                obj[header[i].trim()] = val.trim();
+                return obj;
+            }, {}));
+        }
+
+        function parseBarcodeLabelCSV(text) {
+            const lines = text.trim().split(/\r?\n/);
+            const header = lines.shift().split(',').map(h => h.trim());
+            const lowerCaseHeader = header.map(h => h.toLowerCase());
+            
+            const required = ['barcode', 'collection_code', 'call_no'];
+            if (!required.every(h => lowerCaseHeader.includes(h))) {
+                throw new Error(`Barcode Label CSV header must contain: ${required.join(', ')}`);
+            }
+            
+            const headerMap = {};
+            required.forEach(reqH => {
+                const index = lowerCaseHeader.findIndex(h => h === reqH);
+                headerMap[reqH] = header[index];
+            });
+
+            return lines.map(line => {
+                const values = line.split(',');
+                const rowData = header.reduce((obj, h, i) => {
+                    obj[h] = values[i] ? values[i].trim() : '';
+                    return obj;
+                }, {});
+                return {
+                    barcode: rowData[headerMap.barcode],
+                    collection_code: rowData[headerMap.collection_code],
+                    call_no: rowData[headerMap.call_no]
+                };
+            });
+        }
+
+        // --- Label Generators ---
+        function generateSpineLabels(data, brandingText) {
+            labelGridContainer.innerHTML = '';
+            data.forEach(item => {
+                const label = document.createElement('div');
+                label.className = 'label';
+
+                const sideTextHTML = brandingText
+                    ? `<div class="side-text left">${brandingText}</div><div class="side-text right">${brandingText}</div>`
+                    : '';
+
+                label.innerHTML = `
+                    ${sideTextHTML}
+                    <div class="main-content">
+                        <div>${item.Collection_Code || '&nbsp;'}</div>
+                        <div>${item.Dewey_Decimal_Number || '&nbsp;'}</div>
+                        <div>${item.Call_Number_Suffix || '&nbsp;'}</div>
+                        <div>${item.Barcode || '&nbsp;'}</div>
+                    </div>
+                `;
+                labelGridContainer.appendChild(label);
+            });
+            showGeneratedLabels();
+        }
+        
+        function generateBarcodeLabels(data, brandingText) {
+            labelGridContainer.innerHTML = '';
+            data.forEach((item, index) => {
+                const label = document.createElement('div');
+                label.className = 'label';
+                
+                if (item.barcode) {
+                    label.dataset.barcode = item.barcode;
+                }
+                
+                const barcodeId = `barcode-${Date.now()}-${index}`;
+
+                const brandingHTML = brandingText
+                    ? `<div style="letter-spacing: 1px; margin-bottom: 1.5mm;">${brandingText.toUpperCase()}</div>`
+                    : '';
+
+                label.innerHTML = `
+                    <div class="main-content" style="font-size: 8pt; line-height: 1.4; font-weight: normal; justify-content: space-around; height: 100%; padding: 1mm 0;">
+                        ${brandingHTML}
+                        <svg id="${barcodeId}"></svg>
+                        <div>${item.collection_code || '&nbsp;'}</div>
+                        <div>${item.call_no || '&nbsp;'}</div>
+                    </div>
+                `;
+                labelGridContainer.appendChild(label);
+
+                if (item.barcode) {
+                    try {
+                        JsBarcode(`#${barcodeId}`, item.barcode, {
+                            format: "CODE128", width: 1.2, height: 25, displayValue: false, margin: 0,
+                        });
+                    } catch (e) {
+                        console.error("Barcode generation error:", e);
+                        const barcodeEl = document.getElementById(barcodeId);
+                        if(barcodeEl) barcodeEl.outerHTML = `<span style="color: red; font-size: 6pt;">Invalid Barcode</span>`;
+                    }
+                }
+            });
+            showGeneratedLabels();
+        }
+
+        function showGeneratedLabels() {
+            labelSheet.style.display = 'block';
+            downloadBtn.classList.remove('hidden');
+            labelSheet.scrollIntoView({ behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
+
