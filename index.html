@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Busthan Library Label Generator</title>
+    <title>BUAC Library Label Generator</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -134,13 +134,13 @@
     
     <div id="loader" class="fixed inset-0 bg-white flex flex-col items-center justify-center z-50">
         <div class="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-        <h2 class="text-2xl font-semibold text-gray-700 mt-6">Welcome to Busthan Library Label Generator</h2>
+        <h2 class="text-2xl font-semibold text-gray-700 mt-6">Welcome to BUAC Library Label Generator</h2>
         <p class="text-gray-500 mt-2">Loading application...</p>
     </div>
 
     <div class="w-full max-w-4xl mx-auto bg-white p-6 sm:p-8 rounded-2xl shadow-lg">
         <header class="text-center mb-6">
-            <h1 class="text-3xl sm:text-4xl font-bold text-gray-800">Busthan Library Label Generator</h1>
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-800">BUAC Library Label Generator</h1>
             <p class="text-gray-600 mt-2">Choose your label type and upload a CSV file to generate labels.</p>
         </header>
 
@@ -376,7 +376,7 @@
                 let brandingText = '';
                 const brandingOption = brandingSelect.value;
                 if (brandingOption === 'busthan') {
-                    brandingText = 'Busthan Library';
+                    brandingText = 'BUAC Library';
                 } else if (brandingOption === 'custom') {
                     brandingText = customBrandingInput.value.trim();
                 }
